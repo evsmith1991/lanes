@@ -15,6 +15,7 @@ Brief comes out in one fixed order, a line each, and a line with nothing to say 
                                            by being one
   <each CUE line, then each line in another spelling, as written>
   due: <ID> <title> <MM-DD> (<countdown>)  overdue or due within DUE_DAYS
+  decisions: <ID> <key> <question> (<age>)  every open decision entry, oldest first (LANES-88)
   lanes: N — <name> <head title> · …      every lane in flight, one line
   ⚠️ <note>                                each --note: a conflict, a stale claim, a stale issue
   branches: <branch> · …                   unlanded topic branches no claim names, minus
@@ -33,6 +34,7 @@ and never tracked. The next run reads it and says only what changed:
   since <HH:MM>: <what changed>            landed, opened, closed, lanes started and ended;
                                            `nothing changed` when nothing did
   due: …                                   always: the countdown moves every day
+  decisions: …                             always, in full: an open one is asked until ruled
   lanes: N in flight, unchanged            or the full lanes line when the set changed
   ⚠️ <note>                                always: the session's judgment is this run's
   branches: …                              only when the set changed
@@ -341,6 +343,18 @@ def assemble(issues: list, status: list[str], *, who: str, critical=(), notes=()
     if due:
         out.append(("due", due))
 
+    # Open decisions (LANES-88), oldest first and always in full: one resurfaces at every
+    # startup until the operator rules it, which is the point of recording it.
+    decisions = []
+    for it, e in bidx.open_decisions(issues):
+        try:
+            age = f" ({(today - datetime.date.fromisoformat(str(e['raised']))).days}d)"
+        except ValueError:
+            age = ""
+        decisions.append(f"{it['id']} {e['key']} {short_title(e['question'])}{age}")
+    if decisions:
+        out.append(("decisions", decisions))
+
     here = (bidx.MACHINE or {}).get("id")
     lanes = bidx.lanes_in_flight(issues)
     if last is not None and lanes and [ln["key"] for ln in lanes] == list(last.get("lanes", [])):
@@ -397,7 +411,7 @@ def _plain(kind: str, payload) -> str:
         return _note(payload)
     if kind == "health":
         return f"health: {_health(*payload)}"
-    return f"{kind}: {SEP.join(payload)}"          # due, branches, landed
+    return f"{kind}: {SEP.join(payload)}"          # due, decisions, branches, landed
 
 
 def render(issues: list, status: list[str], **kw) -> list[str]:
@@ -407,7 +421,7 @@ def render(issues: list, status: list[str], **kw) -> list[str]:
 
 # --- the Brief as Markdown (LANES-73) -------------------------------------------------------
 
-ICONS = {"critical": "🔴", "due": "📅", "lanes": "🔒", "since": "🕘", "branches": "🌿",
+ICONS = {"critical": "🔴", "due": "📅", "decisions": "⚖️", "lanes": "🔒", "since": "🕘", "branches": "🌿",
          "landed": "📦", "health": "✅", "cue": "🟡", "ok": "✅"}
 
 
@@ -462,6 +476,8 @@ def markdown(parts: list[tuple]) -> list[str]:
             out += _since_md(*payload)
         elif kind == "due":
             out += _bullet(ICONS["due"], "Due this week", payload)
+        elif kind == "decisions":
+            out += _bullet(ICONS["decisions"], f"Decisions waiting on you ({len(payload)})", payload)
         elif kind == "lanes unchanged":
             out.append(f"- {ICONS['lanes']} **Lanes ({payload})** — in flight, unchanged")
         elif kind == "lanes":

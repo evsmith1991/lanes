@@ -1882,3 +1882,105 @@ def test_backfill_skips_an_issue_with_an_unfilled_table_and_closes_one_with_a_fi
     assert [i["id"] for i, _ in closed] == ["X-2"]
     assert [(i["id"], "still the stub" in why) for i, why in skipped] == [("X-1", True)]
     assert bidx.parse_frontmatter((tmp_path / "stub.md").read_text(encoding="utf-8"))[0]["status"] == "verified"
+
+
+# --- decision points (LANES-88) -------------------------------------------------------------
+
+def _decisions(*entries):
+    return "\n## Decisions\n\n" + "\n".join(entries)
+
+
+D_OPEN = "### D1 — How is align_to keyed?\n\n- Status: open\n- Raised: 2026-11-24\n- Options: by point, or by compass\n"
+D_RULED = D_OPEN.replace("Status: open", "Status: ruled (kyle, 2026-11-29) — by the dimension's own points")
+D_DEFERRED = D_OPEN.replace("Status: open", "Status: deferred to X-2 (kyle, 2026-11-29)")
+D_MOVED = "### D1 — How is align_to keyed?\n\n- Status: open\n- Raised: 2026-11-29\n- From: X-1 D1\n"
+
+
+def _decided(tmp_path, monkeypatch, *specs):
+    """Issues on disk under ROOT, each `(id, status, decisions text)`."""
+    monkeypatch.setattr(bidx, "ROOT", tmp_path)
+    return [_write_issue(tmp_path, f"{iid}.md", _fm(id=iid, status=status), DOCUMENTED_BODY + text)
+            for iid, status, text in specs]
+
+
+def test_decision_entries_read_the_three_states_and_where_an_entry_came_from():
+    body = DOCUMENTED_BODY + _decisions(
+        D_OPEN, D_RULED.replace("D1", "D2"), D_DEFERRED.replace("D1", "D3"), D_MOVED.replace("### D1", "### D4"))
+    got = bidx.decision_entries(body)
+    assert [(e["key"], e["state"]) for e in got] == [("D1", "open"), ("D2", "ruled"), ("D3", "deferred"), ("D4", "open")]
+    assert got[0]["question"] == "How is align_to keyed?" and got[0]["raised"] == "2026-11-24"
+    assert (got[1]["who"], got[1]["date"]) == ("kyle", "2026-11-29")
+    assert got[2]["to"] == "X-2" and got[3]["source"] == ("X-1", "D1")
+    assert bidx.decision_entries(DOCUMENTED_BODY) == []
+    # A `### D1` outside the section is prose, not an entry.
+    assert bidx.decision_entries(DOCUMENTED_BODY + "\n## Notes\n\n" + D_OPEN) == []
+
+
+@pytest.mark.parametrize("status", ["verified", "closed"])
+def test_check_fails_an_open_decision_on_an_issue_that_landed_or_closed(tmp_path, monkeypatch, status):
+    """AC4: the gate. `lanes_land.py` runs this check over the lane's tree, where the issue
+    is verified, so the lane does not land past the question."""
+    issues = _decided(tmp_path, monkeypatch, ("X-1", status, _decisions(D_OPEN)))
+    out = bidx.decision_problems(issues)
+    assert len(out) == 1 and "decision D1 is still open" in out[0] and "How is align_to keyed?" in out[0]
+    assert out == [p for p in bidx.check_problems(issues, []) if "decision" in p]
+
+
+def test_an_open_decision_on_live_work_and_a_ruled_one_anywhere_pass(tmp_path, monkeypatch):
+    issues = _decided(tmp_path, monkeypatch, ("X-1", "open", _decisions(D_OPEN)),
+                      ("X-3", "in-progress", _decisions(D_OPEN)), ("X-4", "verified", _decisions(D_RULED)))
+    assert bidx.decision_problems(issues) == []
+
+
+@pytest.mark.parametrize("entry, says", [
+    (D_OPEN.replace("- Status: open\n", ""), "no `Status:` line"),
+    (D_OPEN.replace("Status: open", "Status: Kyle will think about it"), "unreadable `Status:"),
+    (D_OPEN.replace("Status: open", "Status: ruled — by points"), "unreadable `Status:"),
+    (D_OPEN.replace("- Raised: 2026-11-24\n", ""), "no `Raised:"),
+    (D_OPEN.replace("— How is align_to keyed?", ""), "no question"),
+    (D_RULED.replace("(kyle,", "(claude,"), "only an operator"),
+    (D_OPEN + "\n" + D_OPEN, "appears twice"),
+])
+def test_check_fails_a_decision_entry_the_gate_cannot_read(tmp_path, monkeypatch, entry, says):
+    issues = _decided(tmp_path, monkeypatch, ("X-1", "open", _decisions(entry)))
+    out = bidx.decision_problems(issues)
+    assert len(out) == 1 and says in out[0] and "X-1.md: decision D1" in out[0]
+
+
+def test_a_deferral_must_name_an_issue_that_carries_the_entry(tmp_path, monkeypatch):
+    """AC3: deferring moves the entry. Deferred to nothing, or to an issue that never
+    received it, is the question dropped with a status on it."""
+    nowhere = _decided(tmp_path, monkeypatch, ("X-1", "verified", _decisions(D_DEFERRED)))
+    assert "deferred to X-2, which is not an issue" in bidx.decision_problems(nowhere)[0]
+    dropped = _decided(tmp_path, monkeypatch, ("X-1", "verified", _decisions(D_DEFERRED)), ("X-2", "open", ""))
+    assert "carries no entry with `From: X-1 D1`" in bidx.decision_problems(dropped)[0]
+    moved = _decided(tmp_path, monkeypatch, ("X-1", "verified", _decisions(D_DEFERRED)),
+                     ("X-2", "open", _decisions(D_MOVED)))
+    assert bidx.decision_problems(moved) == []
+    own = _decided(tmp_path, monkeypatch, ("X-1", "open", _decisions(D_DEFERRED.replace("X-2", "X-1"))))
+    assert "deferred to its own issue" in bidx.decision_problems(own)[0]
+
+
+def test_backfill_leaves_an_issue_with_an_open_decision_verified(tmp_path, monkeypatch):
+    held, ruled = _decided(tmp_path, monkeypatch, ("X-1", "verified", _decisions(D_OPEN)),
+                           ("X-2", "verified", _decisions(D_RULED)))
+    closed, skipped = bidx.backfill_verified([held, ruled], subjects=SUBJECTS, today="2026-11-29")
+    assert [i["id"] for i, _ in closed] == ["X-2"]
+    assert [(i["id"], "decision D1 is still open" in why) for i, why in skipped] == [("X-1", True)]
+    assert bidx.parse_frontmatter((tmp_path / "X-1.md").read_text(encoding="utf-8"))[0]["status"] == "verified"
+
+
+def test_report_lists_open_decisions_oldest_first_with_their_age(tmp_path, monkeypatch, capsys):
+    """AC5: the Brief's source. A ruled entry and one on a closed issue are not listed."""
+    newer = D_OPEN.replace("2026-11-24", _today(-2)).replace("How is align_to keyed?", "Which tolerance?")
+    older = D_OPEN.replace("2026-11-24", _today(-9))
+    issues = _decided(tmp_path, monkeypatch, ("X-1", "open", _decisions(newer)), ("X-2", "in-progress", _decisions(older)),
+                      ("X-3", "open", _decisions(D_RULED)), ("X-4", "closed", _decisions(D_OPEN)))
+    assert [(i["id"], e["key"]) for i, e in bidx.open_decisions(issues)] == [("X-2", "D1"), ("X-1", "D1")]
+    for i in issues:
+        i["_age"] = 1
+    bidx.render_report(issues, "kyle")
+    out = capsys.readouterr().out
+    block = out[out.index("DECISIONS — 2 open"):out.index("PROJECTS")]
+    assert block.index("X-2") < block.index("X-1") and "9d" in block and "2d" in block
+    assert "How is align_to keyed?" in block and "Which tolerance?" in block and "X-3" not in block

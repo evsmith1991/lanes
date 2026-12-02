@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.81 — a decision that is the operator's is an entry on the issue, and a lane does not land past an open one (2026-11-29)
+
+- **A decision point is an entry, not an issue and not an aside** (LANES-88). A lane's landing
+  report ended "still waiting on you, from earlier: the ruling on what the field means": a real
+  schema decision with no question, no options and no case, which the operator caught only by
+  reading a lane-closed message closely. A `## Decisions` section now holds one `### D<n> — <the
+  question>` entry each, with `Status: open`, `Status: ruled (<operator>, <date>) — <the ruling>`
+  or `Status: deferred to <ID> (<operator>, <date>)`, and a `Raised: <date>` line.
+- **The gate is `--check`.** It fails an entry it cannot read, one ruled or deferred by anyone but
+  an operator, a deferral whose target carries no entry with `From: <ID> <key>`, and any entry
+  still `open` on a verified or closed issue. `lanes_land.py` already runs the check over the
+  lane's tree, so the landing refuses and names the entry and its question. The backfill leaves a
+  verified issue with an open entry verified.
+- **It is asked until it is answered.** `backlog_index.py --report` opens with a `DECISIONS` block,
+  oldest first with age, and the Brief carries `Decisions waiting on you` at every startup, in
+  full even when nothing else changed.
+- **`worktree-increment`** writes the entry on the main branch when the question appears (step 3),
+  opens the hold's debrief with every open one posed in full or the line `Decisions: none`, asks
+  each through the question tool, and does not stage verification until the operator rules or
+  defers it (step 5). The landing report opens the same way. `session-closeout` poses a session's
+  open ones ahead of its summary.
+- **A lane is held only on its own issue's entries.** A question its work depends on is written on
+  its own issue; one that belongs to other work goes on the issue that owns it, is still posed in
+  the lane's debrief, and holds that issue instead.
+- **Upgrading:** a repository that already has `## Decisions` sections with `### D<n>` headings
+  fails the check until those entries carry a `Status:` line.
+- What it cannot do: it sees only a decision that was written down. The debrief's required
+  `Decisions:` line is the cover for the one that was not.
+
 ## 0.4.80 — the Privacy section names the hostname a claim records, and what lanes writes about you (2026-11-10)
 
 - **The README's Privacy section is the directory listing's privacy policy, and it missed a read**

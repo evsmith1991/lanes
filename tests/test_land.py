@@ -495,3 +495,39 @@ def test_with_the_lookup_off_the_pin_lands_and_says_so(lane, tmp_path, capsys):
     _pin(wt, "0.9.1", "lanes: pin 0.9.1")
     assert run([]) == 0
     assert "release-tag lookup is off" in capsys.readouterr().out
+
+
+# --- an open decision gates the landing (LANES-88) ---------------------------
+
+OPEN_DECISION = ("\n## Decisions\n\n### D1 — Which side does the note go on?\n\n- Status: open\n"
+                 "- Raised: 2026-11-24\n- Options: left, or right\n")
+
+
+def _decide_in_the_lane(wt, text):
+    p = wt / "docs" / "backlog" / "CORE" / "CORE-1-the-lane.md"
+    p.write_text(ISSUE + text, encoding="utf-8")
+    git("add", "docs/backlog/CORE/CORE-1-the-lane.md", cwd=wt)
+    git("commit", "-q", "--amend", "--no-edit", cwd=wt)
+    git("push", "-q", "-f", "origin", "core-1-work", cwd=wt)
+
+
+def test_an_open_decision_on_the_lanes_issue_is_refused_before_anything_moves(lane, tmp_path, capsys):
+    """AC1: the question the lane raised is still the operator's, so nothing is pushed and
+    the refusal names the entry and the question."""
+    origin, clone, wt = lane
+    _verify_in_the_resolving_commit(wt)
+    _decide_in_the_lane(wt, OPEN_DECISION)
+    before = _remote_heads(origin, tmp_path)
+    assert run([]) == ll.NOT_LANDED
+    assert _remote_heads(origin, tmp_path) == before and wt.is_dir()
+    err = capsys.readouterr().err
+    assert "NOT LANDED" in err and "decision D1 is still open" in err and "Which side does the note go on?" in err
+
+
+def test_a_ruled_decision_lands_and_the_issue_closes(lane, tmp_path):
+    """AC2: once the operator has ruled, the same lane lands and its close goes through."""
+    origin, clone, wt = lane
+    _verify_in_the_resolving_commit(wt)
+    _decide_in_the_lane(wt, OPEN_DECISION.replace("Status: open", "Status: ruled (tester, 2026-11-29) — left"))
+    assert run([]) == 0
+    assert "status: closed" in _origin_issue(origin, tmp_path)

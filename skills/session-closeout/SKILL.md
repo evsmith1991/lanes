@@ -200,6 +200,14 @@ current understanding. At every shutdown, either operator:
   report to refresh). Drift it reports is a finding for the summary, never something to
   regenerate over.
 
+### 2a-bis. Open decisions — put them to the operator before the summary
+
+`sh "${CLAUDE_PLUGIN_ROOT}/scripts/lanes.sh" backlog_index.py --report` opens with a `DECISIONS` block when any decision
+entry is `open` (LANES-88). Each one this session raised is posed in the shutdown summary in
+full (the question, the case, the options, the recommendation), ahead of everything else,
+never as a closing aside. The entry stays `open` until the operator rules or defers it; the
+next startup's Brief repeats it.
+
 ### 2b. The other operator's issues — keep them honest (multi-operator only)
 
 Everything waiting on the other operator is an issue with their `assignee` (or `shared`).

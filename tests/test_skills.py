@@ -505,3 +505,39 @@ def test_a_lane_edits_only_its_own_entry_in_the_shared_preview_launch_file():
     assert "`worktree-increment` step 6.3, LANES-72" in tmpl
     inc = (ROOT / "skills/worktree-increment/references/incidents.md").read_text(encoding="utf-8")
     assert "## The preview that served another lane (2026-10-27, 2026-10-29)" in inc
+
+
+def test_an_operator_decision_is_an_entry_posed_first_and_the_lane_waits_on_it():
+    """LANES-88: a schema ruling reached the operator as "still waiting on you, from earlier"
+    at the foot of a landing report."""
+    text = (ROOT / "skills/worktree-increment/SKILL.md").read_text(encoding="utf-8")
+    hold = text[text.index("### 5. Hold — the debrief"):text.index("### 6. Stage the operator verification")]
+    assert hold.index("0. **Decisions waiting on the operator, FIRST") < hold.index("1. **The verdict against the baseline")
+    assert "`Decisions: none`" in hold and "Never a pointer" in hold
+    assert "step 6 does not start" in hold and "It never mints an issue" in hold
+    assert "Status: ruled (<their short>, <YYYY-MM-DD>)" in hold and "From: <this ID> <this key>" in hold
+    work = text[text.index("### 3. Work the item"):text.index("### 4. Self-verify")]
+    assert "### D1 — <the question, in one sentence>" in work and "- Status: open" in work
+    assert "push_guard.py --ok-free --push --add <issue file>" in work and "never a new issue" in work
+    # D1 (ruled 2026-12-01): a question on another issue does not hold this lane unless this
+    # lane's work depends on it, and then it is written on this lane's issue.
+    assert "a question this lane's work depends on goes on THIS\nlane's issue" in work
+    assert "it holds that\nissue, not this one" in work
+    land = text[text.index("### 9. Commit + push the branch"):]
+    assert "No decision entry on the issue is still `open`" in land
+    inc = (ROOT / "skills/worktree-increment/references/incidents.md").read_text(encoding="utf-8")
+    assert "## The ruling asked for in an aside (2026-11-24)" in inc
+    startup = (ROOT / "skills/session-startup/SKILL.md").read_text(encoding="utf-8")
+    assert "**Decisions waiting on you (N)**" in startup
+    closeout = (ROOT / "skills/session-closeout/SKILL.md").read_text(encoding="utf-8")
+    assert "Open decisions — put them to the operator before the summary" in closeout
+
+
+def test_the_skills_decision_entry_is_one_the_check_reads():
+    """The format the skill teaches and the grammar the gate parses are one thing."""
+    import backlog_index as bidx
+    text = (ROOT / "skills/worktree-increment/SKILL.md").read_text(encoding="utf-8")
+    block = text[text.index("### D1 — <the question"):]
+    block = block[:block.index("```")]
+    (entry,) = bidx.decision_entries("## Decisions\n\n" + block.replace("<YYYY-MM-DD>", "2026-11-24"))
+    assert (entry["key"], entry["state"], entry["raised"]) == ("D1", "open", "2026-11-24")

@@ -414,6 +414,7 @@ order, leaving out any bullet with nothing to say:
 | `🟡 **<name>** — <detail>` | each `CUE` line; an unmarked line as written |
 | `🕘 **Since HH:MM**` | after the first Brief: what landed, opened and closed, the lanes started and ended, one kind per nested bullet; or `— nothing changed` |
 | `📅 **Due this week** — <ID> <title> <MM-DD> (<countdown>)` | every issue overdue or due within seven days |
+| `⚖️ **Decisions waiting on you (N)** — <ID> <key> <question> (<age>)` | every `open` decision entry on a live or verified issue, oldest first (LANES-88): asked at every startup until the operator rules or defers it |
 | `🔒 **Lanes (N)** — <name> <title>` | every lane in flight (step 5b) |
 | `⚠️ <note>` | each `--note` |
 | `🌿 **Branches** — …` | unlanded branches no claim names, minus `git.permanent_branches` (step 2) |
@@ -458,7 +459,7 @@ the question alone, never the Brief (`worktree-increment` holds the same line fo
 **After the first Brief, only what changed** (LANES-68). Each run saves what it reported
 inside the clone's git directory: per machine, shared by every worktree and session of the
 clone, never tracked. The next run, from any session on this machine, says only what changed
-since then. The `critical:` line, `due:`, the `--note` lines and the stat are always in full.
+since then. The `critical:` line, `due:`, `decisions:`, the `--note` lines and the stat are always in full.
 A `since <HH:MM>: …` line follows the status lines: what landed (`--since` defaults to the tip
 the last Brief read), the issues opened and closed, the lanes started and ended, or `nothing
 changed`. A `CUE` whose level has not moved folds into `health:` as unchanged, and a check

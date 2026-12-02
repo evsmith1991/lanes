@@ -42,6 +42,11 @@ Ground rules that apply the whole way through:
   next-step or end-of-turn call the harness provides.** That box holds a few sentences and
   one question, and ends the turn: it carries the question, never the content
   (`incidents.md` → "The debrief that ended in the box").
+- **A decision that is the operator's is a decision entry on an issue, posed in full, and
+  the lane does not verify or land past an open one.** Never a new issue, and never a
+  sentence in a debrief or a landing report: "still waiting on you, from earlier" is the
+  failure this rule exists for (step 3, step 5; `incidents.md` → "The ruling asked for in
+  an aside").
 
 ## Scope: ONE issue per invocation — this is a hard boundary
 
@@ -316,6 +321,37 @@ the lane's commit. As a row gets an automated test, put that test's ID in its Te
 pytest node ID, say). A row with no automation keeps the cell blank, and its Owner checks it
 in step 7.
 
+**A decision that is the operator's is written down the moment it appears** (LANES-88): what
+a field means, which of two readings of a record is right, whether a thing is in scope.
+Anything you would otherwise put to them as "you'll need to decide". It becomes an entry
+in a `## Decisions` section, directly under Context, and never a new issue. **Which issue
+decides whether it holds this lane:** a question this lane's work depends on goes on THIS
+lane's issue, whoever owns the subject, because the gate holds a lane only on its own
+issue's entries. A question that belongs to other work and does not block this lane goes
+on the issue that owns it; it is still posed in this lane's debrief, and it holds that
+issue, not this one.
+
+```
+### D1 — <the question, in one sentence>
+
+- Status: open
+- Raised: <YYYY-MM-DD>
+- Case: <what raised it: the record, the test, the file, quoted>
+- Options: <each candidate answer, with what it costs downstream>
+- Recommendation: <one, and why>
+```
+
+Write it in the MAIN CLONE's copy of the issue and push it, so every session's Brief shows
+it from now on; the lane's copy receives it at the next rebase:
+
+```bash
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/lanes.sh" push_guard.py --ok-free --push --add <issue file> -m "docs(backlog): <ID> — decision D1: <the question>"
+```
+
+Keep building whatever does not depend on the answer. The entry is put to the operator at
+the hold (step 5), and `--check` holds the lane to it: an entry still `open` on a verified
+issue is red, so step 9.7 refuses the landing.
+
 ### 4. Self-verify
 
 **Rebase FIRST, then verify — not the other way round.** `git fetch origin`; if
@@ -352,6 +388,12 @@ restores the uncommitted state exactly.)
 **The hold's deliverable is a debrief, written as a message in the transcript** — not an
 announcement that one is coming. It carries:
 
+0. **Decisions waiting on the operator, FIRST, ahead of the verdict** (LANES-88). Every
+   `open` entry this lane wrote or met (step 3), each posed in full where it stands: the
+   issue ID and key, the question, the case that raised it, the options with their costs,
+   your recommendation. Never a pointer ("see the issue", "from earlier"): the operator
+   rules from this message. With none, the literal line `Decisions: none`, so that silence
+   can be told from not having looked.
 1. **The verdict against the baseline:** passed / failed / skipped here against step 1's
    numbers, the test-ID reconciliation, and any attributed red subtracted. Then the
    Acceptance criteria rows: each automated row's Test ID and that it passed, and which
@@ -371,6 +413,22 @@ a box holds a few sentences and one question, and ends the turn, so a debrief ro
 it is a recap with the steps dropped (`incidents.md` → "The debrief that ended in the
 box"). The box carries the question — "ready to verify?"; the message carries the
 debrief. Then wait — do not commit, do not push.
+
+**While a decision is open, the question is the decision, and step 6 does not start.** Ask
+each open entry through the harness's question tool when it has one, its options as the
+choices and your recommendation first; without one, the box's question is the decision
+instead of "ready to verify?". The operator answers one of two ways, and only their own
+words count:
+
+- **They rule.** Write `Status: ruled (<their short>, <YYYY-MM-DD>) — <the ruling>` on the
+  entry. A ruling that changes the work sends the lane back to step 3.
+- **They defer it** to the issue that will answer it. Write `Status: deferred to <ID>
+  (<their short>, <YYYY-MM-DD>)` here, and on that issue an entry of its own, `Status:
+  open`, carrying `From: <this ID> <this key>` and the same case, options and
+  recommendation. Deferring moves the entry: `--check` fails a deferral whose target does
+  not carry it. It never mints an issue.
+
+Push either from the main clone, as in step 3. Only then is verification staged.
 
 **Generated files stay out of the WIP commit.** Stage by explicit path.
 
@@ -559,6 +617,12 @@ step fails the push gate.
    saying where it stopped, and no `lane:` or `lane_name:` line — `--check` fails one on an
    open, blocked or paused issue. `lanes_claim.py --release <ID> --reason "<where it
    stopped>"`, from the main clone, writes all three in one push (LANES-81).
+
+   **No decision entry on the issue is still `open`** (step 5). `--check` fails a verified
+   issue that carries one, `lanes_land.py` refuses the landing on it, and the backfill
+   leaves the issue verified. The landing report opens the way the debrief does: the
+   decisions this lane raised and where each went (ruled, or deferred to which issue), or
+   `Decisions: none`.
 
    **A project may require more Resolution lines than `Docs:`** (`[[backlog.required_lines]]`,
    which `/lanes:doctor` lists — a `Toggle:` line on every story, say). A verified issue in

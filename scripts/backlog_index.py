@@ -1201,11 +1201,157 @@ def missing_required_lines(issues, today=None):
     return out
 
 
+# --- decision points (LANES-88) ---------------------------------------------
+#
+# A decision that is the operator's to make is an ENTRY on an existing issue, never a
+# new issue and never a sentence in a debrief. It lives in a `## Decisions` section:
+#
+#   ### D1 — <the question, one sentence>
+#
+#   - Status: open
+#   - Raised: 2026-11-24
+#   - Case: <the record or test that raised it>
+#   - Options: <each, with what it costs>
+#   - Recommendation: <one>
+#
+# `Status:` is the one line with a grammar, because the gate reads it:
+#   open
+#   ruled (<operator>, <YYYY-MM-DD>) — <the ruling>
+#   deferred to <ID> (<operator>, <YYYY-MM-DD>)
+# Only an operator rules or defers, so the name is checked against the operators table.
+# Deferring MOVES the entry: the issue it names carries its own entry with
+# `From: <this issue> <this key>`, or the deferral points at nothing and fails the check.
+# An entry still `open` on a verified or closed issue fails too, which is the whole gate:
+# `lanes_land.py` runs this check over the lane's tree, so a lane does not land past an
+# open decision, and the backfill will not close one.
+
+DECISION_HEAD_RE = re.compile(r"^### +(D\d+)\b[ \t]*(?:[—–:-]+[ \t]*)?(.*)$", re.M)
+_DECISION_BY = r"\((?P<who>[\w-]+),[ \t]*(?P<date>\d{4}-\d{2}-\d{2})\)"
+DECISION_RULED_RE = re.compile(rf"ruled[ \t]+{_DECISION_BY}[ \t]*[—–:-]+[ \t]*\S")
+DECISION_DEFERRED_RE = re.compile(rf"deferred to[ \t]+(?:\[\[)?(?P<to>[A-Z][A-Z0-9]*-\d+)(?:\]\])?[ \t]+{_DECISION_BY}")
+DECISION_FROM_RE = re.compile(r"(?:\[\[)?([A-Z][A-Z0-9]*-\d+)(?:\]\])?[ \t]+(D\d+)")
+DECISION_STATUS_HELP = ("`Status: open`, `Status: ruled (<operator>, <YYYY-MM-DD>) — <the ruling>` or "
+                        "`Status: deferred to <ID> (<operator>, <YYYY-MM-DD>)`")
+
+
+def decisions_section(body):
+    """Text of the `## Decisions` section (up to the next H2), or None if absent."""
+    m = re.search(r"^## +Decisions[ \t]*$", body, flags=re.M)
+    if not m:
+        return None
+    rest = body[m.end():]
+    nxt = re.search(r"^## ", rest, flags=re.M)
+    return rest[:nxt.start()] if nxt else rest
+
+
+def _decision_line(block, label):
+    m = line_re(label).search(block)
+    return m.group(1).strip().lstrip("*").strip() if m else None
+
+
+def decision_entries(body):
+    """Every `### D<n>` entry of the `## Decisions` section, in file order. Each is a dict:
+    `key`, `question`, `state` (open | ruled | deferred | None when the Status line is
+    missing or unreadable), `status` (the line as written), `who`, `date`, `to` (the issue a
+    deferral names), `raised`, `source` (`(<ID>, <key>)` from a `From:` line)."""
+    sec = decisions_section(body)
+    if sec is None:
+        return []
+    heads = list(DECISION_HEAD_RE.finditer(sec))
+    out = []
+    for n, h in enumerate(heads):
+        block = sec[h.end():heads[n + 1].start() if n + 1 < len(heads) else len(sec)]
+        status = _decision_line(block, "Status")
+        e = {"key": h.group(1), "question": h.group(2).strip(), "status": status, "state": None,
+             "who": None, "date": None, "to": None, "raised": _decision_line(block, "Raised"),
+             "source": None}
+        if status is not None:
+            ruled, deferred = DECISION_RULED_RE.match(status), DECISION_DEFERRED_RE.match(status)
+            if status == "open":
+                e["state"] = "open"
+            elif ruled or deferred:
+                m = ruled or deferred
+                e.update(state="ruled" if ruled else "deferred", who=m.group("who"), date=m.group("date"),
+                         to=deferred.group("to") if deferred else None)
+        src = DECISION_FROM_RE.match(_decision_line(block, "From") or "")
+        if src:
+            e["source"] = (src.group(1), src.group(2))
+        out.append(e)
+    return out
+
+
+def _load_decisions(issues):
+    """`_decisions` on every issue: its entries, read once per run."""
+    for it in issues:
+        if "_decisions" not in it:
+            try:
+                it["_decisions"] = decision_entries((ROOT / it["_path"]).read_text(encoding="utf-8"))
+            except (KeyError, OSError):      # an issue with no file behind it carries none
+                it["_decisions"] = []
+    return issues
+
+
+def open_decisions(issues):
+    """(issue, entry) for every open decision on a live or verified issue, oldest first --
+    what the report and the Brief put in front of the operator every session until ruled."""
+    out = [(it, e) for it in _load_decisions(issues) if it.get("status") in (*LIVE_STATUSES, "verified")
+           for e in it["_decisions"] if e["state"] == "open"]
+    return sorted(out, key=lambda p: (p[1]["raised"] if valid_date(p[1]["raised"]) else "9999",
+                                      _sort_id_str(p[0].get("id")), p[1]["key"]))
+
+
+def decision_problems(issues):
+    """`--check`: a decision entry the gate cannot read, an open one on an issue that has
+    landed or closed, and a deferral that points at nothing (LANES-88)."""
+    out = []
+    by_id = {it["id"]: it for it in _load_decisions(issues) if it.get("id")}
+    operators = [a for a in ASSIGNEES if a != lc.SHARED_ASSIGNEE]
+    for it in issues:
+        seen = set()
+        for e in it["_decisions"]:
+            where = f"{it['_path']}: decision {e['key']}"
+            if e["key"] in seen:
+                out.append(f"{where} appears twice in the Decisions section — number each entry once")
+            seen.add(e["key"])
+            if not re.search(r"\w", e["question"]):
+                out.append(f"{where} has no question after its key — `### {e['key']} — <the question>`")
+            if e["state"] is None:
+                out.append(f"{where} has " + ("no `Status:` line" if e["status"] is None
+                                              else f"an unreadable `Status: {e['status']}`")
+                           + f" — write {DECISION_STATUS_HELP}")
+                continue
+            if not valid_date(e["raised"]):
+                out.append(f"{where} has no `Raised: <YYYY-MM-DD>` line — the day it was put to the "
+                           "operator, which is what the report ages it by")
+            if e["state"] == "open":
+                if it.get("status") in ("verified", "closed"):
+                    out.append(f"{where} is still open and the issue is {it.get('status')} — "
+                               f"\"{e['question']}\" — a lane does not land, and an issue does not close, "
+                               "past an open decision: the operator rules it or defers it to the issue "
+                               "that will answer it (worktree-increment step 5)")
+                continue
+            if e["who"] not in operators or not valid_date(e["date"]):
+                out.append(f"{where} is {e['state']} by {e['who']!r} on {e['date']} — only an operator "
+                           f"({', '.join(operators)}) rules or defers a decision, on a real date")
+            if e["state"] == "deferred":
+                target = by_id.get(e["to"])
+                want = (it.get("id"), e["key"])
+                if target is None:
+                    out.append(f"{where} is deferred to {e['to']}, which is not an issue")
+                elif target is it:
+                    out.append(f"{where} is deferred to its own issue")
+                elif not any(t["source"] == want for t in target["_decisions"]):
+                    out.append(f"{where} is deferred to {e['to']}, which carries no entry with "
+                               f"`From: {want[0]} {want[1]}` — deferring moves the entry, it does not "
+                               "drop it: write it there, `Status: open`")
+    return out
+
+
 def check_problems(issues, problems):
     """Everything --check and the test suite assert, as one list of strings."""
     return (list(problems) + orphaned_claims(issues) + unreadable_markers(issues)
             + orphaned_commit_citations(issues) + unresolvable_verified(issues) + undocumented_verified(issues)
-            + missing_required_lines(issues) + missing_acceptance_criteria(issues)
+            + missing_required_lines(issues) + missing_acceptance_criteria(issues) + decision_problems(issues)
             + dangling_epics(issues) + epic_claim_problems(issues) + resolution_problems(issues)
             + lane_problems(issues))
 
@@ -1318,6 +1464,13 @@ def backfill_verified(issues, subjects=None, today=None, dry_run=False):
         owed = acceptance_problems(it, body, today=today)
         if owed:
             skipped.append((it, owed[0]))
+            continue
+        # An open decision (LANES-88): the issue stays verified until the operator rules it
+        # or defers it, so the question cannot close out of sight with the issue.
+        still_open = [e for e in decision_entries(body) if e["state"] == "open"]
+        if still_open:
+            skipped.append((it, f"decision {still_open[0]['key']} is still open — "
+                                f"\"{still_open[0]['question']}\" — rule it or defer it first"))
             continue
         updates = {"status": "closed", "commit": short}
         if not it.get("closed"):
@@ -2397,6 +2550,16 @@ def render_report(issues, who):
             print(f"  {i['due']}  {due_label(_days_until(i['due'])):>12}  {i['id']:>10}  "
                   f"{i.get('status') or '?':<11} {i.get('priority') or '?':<8} {i['_title'][:70]}")
         print()
+    waiting_on = open_decisions(issues)
+    if waiting_on:
+        # Every operator's: a decision is put to whoever can rule it, and a lane is held on it.
+        print(f"{'='*100}\nDECISIONS — {len(waiting_on)} open, oldest first (a lane does not land past "
+              f"one: rule it or defer it)\n{'='*100}")
+        for it, e in waiting_on:
+            age = _age(e["raised"]) if valid_date(e["raised"]) else None
+            print(f"  {e['raised'] or 'undated':<10}  {(str(age) + 'd') if age is not None else '?':>5}  "
+                  f"{it['id']:>10} {e['key']:<4} {e['question'][:70]}")
+        print()
     projects = project_activity(issues, who)
     print(f"{'='*100}\nPROJECTS — most active first; the startup sequence's project question offers the "
           f"top three\n{'='*100}")
@@ -2649,6 +2812,8 @@ def main(argv=None):
                          "a dangling epic: parent, a resolution: that disagrees with the "
                          "status or commit, "
                          "a due: that is not a calendar date, "
+                         "a decision entry that is unreadable, still open on a verified or closed issue, "
+                         "or deferred to an issue that does not carry it, "
                          "a verified issue that is unresolvable or missing its Docs: line, "
                          "an issue missing a line backlog.required_lines requires, "
                          "or a verified issue whose Acceptance criteria table backlog.acceptance_criteria "

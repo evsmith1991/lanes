@@ -178,6 +178,22 @@ specified deliverable, its contents are listed, and the skill says where it goes
 message, before the box. A ground rule says the same for anything else the operator is
 handed to read or run.
 
+## The ruling asked for in an aside (2026-11-24)
+
+A lane landed, and its landing report closed with one line: "Still waiting on you, from
+earlier: the ruling on what the field means". The ruling was a real schema decision, about a
+hand-entered record that two readings fit, and it had first been mentioned mid-lane in
+passing. It carried no question, no options and no case. The operator caught it only because
+he read a lane-closed message closely, and then had to ask for the full question himself.
+The issue that owned it had said "needs first: the operator's ruling" in its body for five
+weeks with status `open`, the same as buildable work, and no Brief had raised it. Step 5
+listed what a debrief carries and a decision was not on the list; step 8 routed findings to
+new issues, which the operator did not want more of. He asked for a gate, and said plainly
+that his own closer reading was not one. Now a decision is an entry on the issue that owns
+it, the debrief opens with the open ones posed in full, verification waits on them, and
+`--check` fails a verified or closed issue that still carries one, so the landing refuses
+and the Brief repeats it at every startup until it is ruled or deferred (LANES-88).
+
 ## The ID minted twice (2026-10-27)
 
 Step 8 said to log an out-of-scope finding in the worktree, so it rode in the lane's commit.

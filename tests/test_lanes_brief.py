@@ -385,3 +385,27 @@ def test_full_ignores_the_saved_brief_and_no_save_leaves_it(tmp_path, monkeypatc
     assert lb.state_path().read_text(encoding="utf-8") == saved
     lb.state_path().write_text("not json", encoding="utf-8")
     assert lb.load_state(lb.state_path()) is None, "an unreadable saved Brief means the whole Brief"
+
+
+# --- open decisions (LANES-88) ---------------------------------------------------------------
+
+def _entry(key, question, raised):
+    return {"key": key, "question": question, "state": "open", "raised": raised, "status": "open",
+            "who": None, "date": None, "to": None, "source": None}
+
+
+def test_the_brief_lists_every_open_decision_oldest_first_and_again_when_nothing_changed():
+    """An owed decision is asked at every startup until it is ruled: it is never folded into
+    `nothing changed`, which is how one sat unread in an issue body for five weeks."""
+    issues = _quiet()
+    issues[2]["_decisions"] = [_entry("D1", "How is align_to keyed? — by point or compass", "2026-10-20"),
+                               {**_entry("D2", "Ruled already", "2026-10-01"), "state": "ruled"}]
+    issues[1]["_decisions"] = [_entry("D1", "Which tolerance?", "2026-10-26")]
+    want = "decisions: PIPE-3 D1 How is align_to keyed? (8d) · BD-2 D1 Which tolerance? (2d)"
+    first = lb.render(issues, STATUS, who="kyle", today=TODAY, now=NOW)
+    assert want in first and first.index(want) == first.index("due: BD-2 Title of BD-2 10-30 (in 2d)") + 1
+    again = lb.render(issues, STATUS, who="kyle", today=TODAY, now=NOW, branches=["auth-28-work"], last=_last(issues))
+    assert want in again
+    md = lb.markdown(lb.assemble(issues, STATUS, who="kyle", today=TODAY, now=NOW))
+    assert any(l.startswith("- ⚖️ **Decisions waiting on you (2)**") for l in md)
+    assert not any(l.startswith("decisions:") for l in lb.render(_quiet(), STATUS, who="kyle", today=TODAY, now=NOW))

@@ -256,7 +256,7 @@ Acceptance criteria, Current status, Resolution. Acceptance criteria is a table,
 description | Owner | Test ID`: one concise test case per row, its owner, and the automated test
 that proves it, blank for a manual case (LANES-60). Issues minted before 0.4.56 have three
 sections; a lane that works one adds the table. `--check` is the integrity gate: duplicate or misnamed IDs,
-out-of-vocabulary values, a `due:` that is not a calendar date, a `status: in-progress` without its body claim marker (or the
+out-of-vocabulary values, a `due:` that is not a calendar date, a decision entry that is unreadable, still open on a verified or closed issue, or deferred to an issue that does not carry it (LANES-88, below), a `status: in-progress` without its body claim marker (or the
 reverse) or with one the view cannot read (LANES-37), a `commit:` hash that is not an ancestor of HEAD (the rebase signature), a `verified`
 issue whose Resolution does not cite a commit subject on HEAD, a `verified` issue whose change
 reached outside `docs_lane_prefixes` without a `Docs:` line, an issue missing a line `backlog.required_lines`
@@ -372,10 +372,27 @@ every status line, the protocol's own included, to `lanes_brief.py`, which folds
 `status_lines.py`: every `OK` check becomes one count on the `Health` bullet, and a line in
 another spelling is shown in full, so an unmarked check is never folded out of sight.
 
+**Decision points** (LANES-88). A decision that is the operator's to make is an entry on the
+issue that owns the question, never a new issue and never a sentence in a debrief. It lives in a
+`## Decisions` section, one `### D<n> — <the question>` heading each, with a `Status:` line the
+scripts read (`open`, `ruled (<operator>, <date>) — <the ruling>`, or `deferred to <ID>
+(<operator>, <date>)`), a `Raised: <date>` line, and the case, options and recommendation as
+prose. Deferring moves the entry: the issue it names carries its own entry with `From: <ID>
+<key>`. `--check` fails an entry it cannot read, one ruled or deferred by anyone but an operator,
+a deferral whose target does not carry the entry, and any entry still `open` on a verified or
+closed issue. That last rule is the gate: `lanes_land.py` runs the check over the lane's tree, so
+a lane does not land past an open decision, and the backfill leaves such an issue verified.
+`--report` opens with a `DECISIONS` block and the Brief carries the same list at every startup.
+`worktree-increment` writes the entry when the question appears, opens the hold's debrief with
+the open ones posed in full, and does not stage verification until each is ruled or deferred.
+An existing `## Decisions` section with `### D<n>` headings in another shape fails the check
+until its entries carry a `Status:` line.
+
 **The Brief** (LANES-67) is rendered by `lanes_brief.py`, never written by hand, as Markdown
 bullets in one fixed order (LANES-73: never a code block — the chat pane wrapped one into a
 wall of monospace): `Critical` (always: the `CRITICAL` lines, then the session's `--critical`
-items), the `CUE` and unmarked lines, `Due this week` (overdue or within seven days), `Lanes`
+items), the `CUE` and unmarked lines, `Due this week` (overdue or within seven days),
+`Decisions waiting on you` (every open decision entry, oldest first, with its age), `Lanes`
 (every lane in flight), the session's `--note` lines, `Branches` (unlanded branches no claim
 names, minus `git.permanent_branches`), `Landed` (issues cited since the pull), `Health` (counts
 only), and the backlog stat under them. A bullet joins at most three items; past that they nest
@@ -385,7 +402,7 @@ Each run saves what it reported in the clone's git directory (`.git/lanes/last-b
 per machine, shared by every worktree and session, never tracked), and the next run says only
 what changed (LANES-68): a `since <HH:MM>:` line with what landed, opened, closed and which
 lanes started or ended, an unchanged `CUE` folded into `health:`, a check whose level moved
-shown once, and `lanes:` reduced to `N in flight, unchanged`. `critical:`, `due:` and the
+shown once, and `lanes:` reduced to `N in flight, unchanged`. `critical:`, `due:`, `decisions:` and the
 session's notes are always in full; `--full` renders everything. Its stdout is the reply
 itself (LANES-70): the `**Brief**` header line (machine, time, tip), the bullets, then
 `**Sortable backlog** — <link>`, then a `**Next**` line posing the mode question in words. The
